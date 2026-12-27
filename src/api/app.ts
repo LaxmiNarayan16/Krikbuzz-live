@@ -13,6 +13,7 @@ import { authRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
 import { createMatchesRouter } from "./routes/matches.js";
 import { predictionsRouter } from "./routes/predictions.js";
+import { createChatRouter } from "./routes/chat.js";
 
 export interface AppDeps {
   env: Env;
@@ -35,6 +36,7 @@ export function createApp({ env, logger }: AppDeps): Express {
   app.use("/api/auth", authRouter);
   app.use("/api", createMatchesRouter(logger));
   app.use("/api", predictionsRouter);
+  app.use("/api", createChatRouter(logger));
 
   // 404 — JSON, not the HTML default
   app.use((req: Request, res: Response) => {
