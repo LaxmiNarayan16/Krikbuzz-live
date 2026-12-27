@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "installCommand": "cd .. && pnpm install --frozen-lockfile",
   "buildCommand": "tsc --noEmit --project tsconfig.json && vite build",
   "outputDirectory": "dist",
   "rewrites": [
