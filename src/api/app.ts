@@ -5,8 +5,11 @@ import express, {
   type Response,
 } from "express";
 import cors from "cors";
+import { ZodError } from "zod";
 import type { Env } from "../config/env.js";
 import type { Logger } from "../config/logger.js";
+import { HttpError } from "./http-error.js";
+import { authRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
 
 export interface AppDeps {
@@ -27,6 +30,7 @@ export function createApp({ env, logger }: AppDeps): Express {
   });
 
   app.use("/api", healthRouter);
+  app.use("/api/auth", authRouter);
 
   // 404 — JSON, not the HTML default
   app.use((req: Request, res: Response) => {
@@ -35,6 +39,20 @@ export function createApp({ env, logger }: AppDeps): Express {
 
   // Error handler — JSON, never leaks stack traces to clients
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: "Validation failed",
+        issues: err.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+      return;
+    }
     if (err instanceof SyntaxError && "body" in err) {
       res.status(400).json({ error: "Malformed JSON body" });
       return;
