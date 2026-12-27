@@ -24,8 +24,11 @@ const prisma = new PrismaClient();
 // would re-inject GEMINI_API_KEY after any delete. Setting the keys to an
 // empty string is stable: dotenv never overrides existing values, and
 // hasAiKey() treats "" as "no provider" — guaranteeing the keyless path.
+// The Neon AI Gateway vars are blanked the same way (they live in .env too).
 process.env.OPENAI_API_KEY = "";
 process.env.GEMINI_API_KEY = "";
+process.env.NEON_AI_GATEWAY_BASE_URL = "";
+process.env.NEON_AI_GATEWAY_TOKEN = "";
 
 async function databaseAvailable(): Promise<boolean> {
   try {

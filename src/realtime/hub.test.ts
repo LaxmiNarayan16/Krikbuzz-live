@@ -38,9 +38,12 @@ const prisma = new PrismaClient();
 
 // Blank AI keys AFTER PrismaClient construction: Prisma loads .env into
 // process.env, but dotenv never overrides an existing (empty) value — so
-// hasAiKey() stays false for the whole process.
+// hasAiKey() stays false for the whole process (including the Neon AI
+// Gateway vars, which are also present in .env).
 process.env.OPENAI_API_KEY = "";
 process.env.GEMINI_API_KEY = "";
+process.env.NEON_AI_GATEWAY_BASE_URL = "";
+process.env.NEON_AI_GATEWAY_TOKEN = "";
 
 async function databaseAvailable(): Promise<boolean> {
   try {

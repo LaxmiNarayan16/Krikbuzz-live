@@ -1,10 +1,12 @@
 /**
  * Chat moderation.
  *
- * Uses the OpenAI Moderations API when OPENAI_API_KEY is configured;
- * otherwise (or if the API call fails) falls back to a local blocklist so
- * moderation is always enforced — a failed upstream never means an
- * unmoderated message gets through.
+ * Uses the OpenAI Moderations API when OpenAI is the active provider, and an
+ * AI-judged JSON prompt for the other configured providers (Neon AI Gateway,
+ * Gemini — whichever of the provider chain answers). If no AI provider is
+ * configured, or the AI call fails, a local blocklist always runs so
+ * moderation is enforced — a failed upstream never means an unmoderated
+ * message gets through.
  */
 import type { Logger } from "../config/logger.js";
 import { currentProvider, generateText } from "../ai/provider.js";
@@ -12,7 +14,7 @@ import { currentProvider, generateText } from "../ai/provider.js";
 export interface ModerationResult {
   approved: boolean;
   reason: string | null;
-  source: "openai" | "gemini" | "blocklist";
+  source: "openai" | "gemini" | "neon" | "blocklist";
 }
 
 // Local fallback blocklist: common profanity (Latin + Indian-English abuse
@@ -67,7 +69,10 @@ interface OpenAiModerationResponse {
 }
 
 /** Parses {"approved": bool, "reason": str} out of a model response. */
-export function parseModerationJson(raw: string): ModerationResult | null {
+export function parseModerationJson(
+  raw: string,
+  source: "gemini" | "neon" = "gemini",
+): ModerationResult | null {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
@@ -85,14 +90,18 @@ export function parseModerationJson(raw: string): ModerationResult | null {
           : parsed.approved
             ? null
             : "Message was flagged as inappropriate",
-      source: "gemini",
+      source,
     };
   } catch {
     return null;
   }
 }
 
-async function geminiModeration(text: string, logger: Logger): Promise<ModerationResult | null> {
+async function aiModeration(
+  text: string,
+  logger: Logger,
+  source: "gemini" | "neon",
+): Promise<ModerationResult | null> {
   try {
     const prompt = [
       "Classify this chat message for a family-friendly cricket fan chat.",
@@ -103,9 +112,9 @@ async function geminiModeration(text: string, logger: Logger): Promise<Moderatio
       `Message: """${text}"""`,
     ].join("\n");
     const raw = await generateText(prompt, { temperature: 0, maxTokens: 100 });
-    return parseModerationJson(raw);
+    return parseModerationJson(raw, source);
   } catch (error) {
-    logger.warn({ err: error }, "gemini moderation failed — falling back to blocklist");
+    logger.warn({ err: error, source }, "AI moderation failed — falling back to blocklist");
     return null;
   }
 }
@@ -142,8 +151,8 @@ export async function moderateText(text: string, logger: Logger): Promise<Modera
     } catch (error) {
       logger.warn({ err: error }, "openai moderation failed — falling back to blocklist");
     }
-  } else if (provider === "gemini") {
-    const result = await geminiModeration(text, logger);
+  } else if (provider === "gemini" || provider === "neon") {
+    const result = await aiModeration(text, logger, provider);
     if (result) return result;
   }
 

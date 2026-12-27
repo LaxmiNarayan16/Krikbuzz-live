@@ -21,10 +21,12 @@ services:
       - key: PORT
         value: 10000
       # Secrets — set these in the Render dashboard (never commit values):
-      #   DATABASE_URL          Neon pooled connection string (from .env)
-      #   JWT_SECRET            64-char random secret
-      #   GEMINI_API_KEY        AI provider key (commentary / ask / moderation)
-      #   CORS_ORIGIN           https://<your-vercel-frontend>.vercel.app
+      #   DATABASE_URL              Neon pooled connection string (from .env)
+      #   JWT_SECRET                64-char random secret
+      #   GEMINI_API_KEY            Gemini fallback (commentary / ask / moderation)
+      #   NEON_AI_GATEWAY_BASE_URL  Neon AI Gateway base URL (from .env)
+      #   NEON_AI_GATEWAY_TOKEN     Neon AI Gateway token (from .env)
+      #   CORS_ORIGIN               https://<your-vercel-frontend>.vercel.app
       - key: REDIS_URL
         value: redis://127.0.0.1:6379
       - key: DATABASE_URL
@@ -32,6 +34,10 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: NEON_AI_GATEWAY_BASE_URL
+        sync: false
+      - key: NEON_AI_GATEWAY_TOKEN
         sync: false
       - key: CORS_ORIGIN
         sync: false

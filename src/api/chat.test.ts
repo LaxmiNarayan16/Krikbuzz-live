@@ -17,9 +17,11 @@ const prisma = new PrismaClient();
 
 // Prisma Client loads .env into process.env on construction; force the
 // keyless path so moderation deterministically uses the blocklist and no
-// test ever makes a network call to Gemini/OpenAI.
+// test ever makes a network call to Gemini/OpenAI/the Neon AI Gateway.
 process.env.OPENAI_API_KEY = "";
 process.env.GEMINI_API_KEY = "";
+process.env.NEON_AI_GATEWAY_BASE_URL = "";
+process.env.NEON_AI_GATEWAY_TOKEN = "";
 
 async function databaseAvailable(): Promise<boolean> {
   try {

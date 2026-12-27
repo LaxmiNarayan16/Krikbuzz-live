@@ -105,10 +105,11 @@ are applied automatically outside production; in production `DATABASE_URL`,
 | `OPENAI_MODEL` / `GEMINI_MODEL` | Optional model overrides |
 | `NEON_AUTH_BASE_URL` / `NEON_AUTH_JWKS_URL` | Neon Auth endpoints (pulled by `neon deploy`) |
 | `NEON_AI_GATEWAY_BASE_URL` / `NEON_AI_GATEWAY_TOKEN` | Neon AI Gateway credentials (pulled) |
+| `NEON_AI_GATEWAY_MODEL` | Optional gateway model override (default: auto-picked from `/v1/models`) |
 | `AWS_*` | Neon Object Storage S3 credentials (pulled when `buckets` declared) |
 | `VITE_API_URL` (frontend) | API origin; empty = same-origin (dev proxy) |
 
-At least one AI provider key is required in production. Keys never leave the backend.
+At least one AI provider key is required in production. Keys never leave the backend. Providers are tried as a chain — **OpenAI → Neon AI Gateway → Gemini** — so an outage or a disabled gateway on one provider never takes the AI features down.
 
 ## API (contract)
 
@@ -155,7 +156,8 @@ Connect to `ws://<host>/ws?matchId=<id>&since=<seq>`:
 - **Ball commentary** — generated asynchronously (post-commit hook) for notable deliveries only (4+ runs, wicket, extras) with a 5s per-match gap; never blocks the ball broadcast; skipped entirely when no AI key is configured (never fabricated).
 - **Ask-the-Match** — intent detection → predefined fact queries → model phrasing with strict "no invented stats" instructions; deterministic fact fallback on failure or when keyless.
 - **Innings summaries** — generated when an innings completes, `highlights` always contains **exactly 3** verified facts (AI JSON or fact-based fallback); one row per innings (updated, not duplicated).
-- **Moderation** — OpenAI Moderations API (if OpenAI key) → Gemini JSON classification (if Gemini key) → local blocklist; a failed upstream never lets unmoderated content through.
+- **Moderation** — OpenAI Moderations API (if OpenAI active) → AI JSON classification via the provider chain (Neon AI Gateway / Gemini) → local blocklist; a failed upstream never lets unmoderated content through.
+- **Provider chain** — every AI call tries the configured providers in order (OpenAI → Neon AI Gateway → Gemini) and falls through on failure. The Neon AI Gateway is OpenAI-compatible and auto-activates once the Neon account has prepaid credits; while it answers `403 paid_plan_required` the app backs off for 10 minutes per window and Gemini keeps serving.
 
 ## Frontend
 
