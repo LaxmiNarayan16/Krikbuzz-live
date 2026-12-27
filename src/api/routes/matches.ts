@@ -1,9 +1,10 @@
-import { Router, type Request } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import type { Ball, Innings, Match } from "@prisma/client";
 import { getPrisma } from "../../infrastructure/prisma.js";
 import { HttpError } from "../http-error.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { paramId } from "../validation.js";
 import { getSimulator } from "../../simulation/simulator.js";
 import type { Logger } from "../../config/logger.js";
 
@@ -21,12 +22,6 @@ export function createMatchesRouter(logger: Logger): Router {
     .default({ action: "start" });
 
   const MAX_BALLS_PER_REQUEST = 500;
-
-  /** Express 5 param typing can be string | string[] — normalize to string. */
-  function paramId(req: Request): string {
-    const raw = req.params.id;
-    return Array.isArray(raw) ? (raw[0] ?? "") : String(raw ?? "");
-  }
 
   function serializeInnings(innings: Innings): Record<string, unknown> {
     return {

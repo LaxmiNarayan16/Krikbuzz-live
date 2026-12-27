@@ -61,8 +61,8 @@ Copy `.env.example` to `.env`. Local defaults for `DATABASE_URL` and `REDIS_URL`
 | POST | `/api/auth/login` | `{token,user}` |
 | GET | `/api/matches` | List matches |
 | GET | `/api/matches/:id/balls?since=<seq>` | Ball replay |
-| POST | `/api/matches/:id/predictions` | `{innings,over,bucket}` |
-| GET | `/api/matches/:id/leaderboard` | Points table |
+| POST | `/api/matches/:id/predictions` | Auth required. `{innings, over, bucket}` — over is 1-based (1–20), bucket is `0-5` \| `6-10` \| `11+`. One per user/innings/over; locked at the over's first delivery |
+| GET | `/api/matches/:id/leaderboard` | Points table: exact bucket **10**, actual runs within ±3 of your bucket's edge **3**, else **0** — scored exactly once when the over completes |
 | POST | `/api/matches/:id/chat` | `{text}` (rate-limited) |
 | POST | `/api/matches/:id/ask` | `{question}` → `{answer}` |
 | POST | `/api/matches/:id/simulate` | Admin only |

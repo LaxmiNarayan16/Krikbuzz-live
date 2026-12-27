@@ -327,10 +327,11 @@ export function getSimulator(
   matchId: string,
   logger: Logger,
   intervalMs?: number,
+  hooks?: SimulatorHooks,
 ): MatchSimulator {
   let simulator = simulators.get(matchId);
   if (!simulator) {
-    simulator = new MatchSimulator({ matchId, logger, intervalMs });
+    simulator = new MatchSimulator({ matchId, logger, intervalMs, hooks });
     simulators.set(matchId, simulator);
   }
   return simulator;

@@ -3,6 +3,7 @@ import { parseEnv } from "../config/env.js";
 import { createLogger } from "../config/logger.js";
 import { getPrisma } from "../infrastructure/prisma.js";
 import { getSimulator, stopAllSimulators } from "../simulation/simulator.js";
+import { createSimulationHooks } from "../simulation/hooks.js";
 import { createApp } from "./app.js";
 
 const env = parseEnv();
@@ -31,7 +32,7 @@ async function startDemoSimulation(): Promise<void> {
       return;
     }
     const intervalMs = Number(process.env.SIM_INTERVAL_MS ?? 3000);
-    const simulator = getSimulator("demo", logger, intervalMs);
+    const simulator = getSimulator("demo", logger, intervalMs, createSimulationHooks(logger));
     simulator.start();
   } catch (error) {
     logger.error({ err: error }, "failed to start demo simulation");

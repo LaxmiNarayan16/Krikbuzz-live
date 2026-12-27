@@ -5,6 +5,7 @@ import type { User } from "@prisma/client";
 import { getPrisma } from "../../infrastructure/prisma.js";
 import { getJwtSecret, signToken } from "../../lib/jwt.js";
 import { HttpError } from "../http-error.js";
+import { parseBody } from "../validation.js";
 
 export const authRouter = Router();
 
@@ -34,18 +35,6 @@ const loginSchema = z.object({
     .transform((value) => value.toLowerCase()),
   password: z.string().min(1),
 });
-
-function parseBody<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T> {
-  const result = schema.safeParse(body);
-  if (!result.success) {
-    const issues = result.error.issues.map((issue) => ({
-      path: issue.path.join("."),
-      message: issue.message,
-    }));
-    throw new HttpError(400, `Validation failed: ${issues.map((i) => `${i.path} ${i.message}`).join("; ")}`);
-  }
-  return result.data;
-}
 
 function publicUser(user: User): {
   id: string;
