@@ -13,6 +13,20 @@ import type { Logger } from "../config/logger.js";
 import { getPrisma } from "../infrastructure/prisma.js";
 import { generateText, hasAiKey } from "./provider.js";
 import { aggregateBatting, aggregateBowling, inningsFacts, inningsLine, oversStr } from "./facts.js";
+import { getHub } from "../realtime/hub.js";
+import type { Commentary } from "@prisma/client";
+
+/** Shared serialization for the WebSocket fan-out. */
+export function serialize(commentary: Commentary): Record<string, unknown> {
+  return {
+    kind: commentary.kind,
+    ballSeq: commentary.ballSeq,
+    inningsNumber: commentary.inningsNumber,
+    text: commentary.text,
+    highlights: commentary.highlights,
+    createdAt: commentary.createdAt.toISOString(),
+  };
+}
 
 /** Minimum gap between AI commentary generations per match (rate-limit friendly). */
 const MIN_GAP_MS = 5000;
@@ -53,7 +67,7 @@ export async function generateBallCommentary(
   const text = await generateText(prompt, { temperature: 0.9, maxTokens: 60 });
 
   try {
-    await prisma.commentary.create({
+    const row = await prisma.commentary.create({
       data: {
         matchId,
         kind: "BALL",
@@ -61,6 +75,8 @@ export async function generateBallCommentary(
         text: text.slice(0, 400),
       },
     });
+    // Fan-out after persist (the GET feed and this broadcast agree).
+    getHub().broadcast(matchId, { type: "commentary", commentary: serialize(row) });
   } catch (error) {
     // Unique violation = commentary already exists for this ball (dedup).
     if (
@@ -181,13 +197,14 @@ export async function generateInningsSummary(
     where: { matchId, kind: "INNINGS_SUMMARY", inningsNumber },
     select: { id: true },
   });
-  if (existing) {
-    await prisma.commentary.update({ where: { id: existing.id }, data });
-  } else {
-    await prisma.commentary.create({
-      data: { matchId, kind: "INNINGS_SUMMARY", inningsNumber, ...data },
-    });
-  }
+  const row = existing
+    ? await prisma.commentary.update({ where: { id: existing.id }, data })
+    : await prisma.commentary.create({
+        data: { matchId, kind: "INNINGS_SUMMARY", inningsNumber, ...data },
+      });
+
+  // Fan-out after persist — subscribers see the summary on the live feed.
+  getHub().broadcast(matchId, { type: "commentary", commentary: serialize(row) });
 
   logger.info({ matchId, inningsNumber }, "innings summary generated");
 }

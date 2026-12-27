@@ -11,10 +11,15 @@ import type { Logger } from "../config/logger.js";
 import type { SimulatorHooks } from "./simulator.js";
 import { scoreCompletedOver } from "../predictions/scoring.js";
 import { generateBallCommentary, generateInningsSummary } from "../ai/commentary.js";
+import { getHub } from "../realtime/hub.js";
 
 export function createSimulationHooks(logger: Logger): SimulatorHooks {
   return {
     onBall: (event) => {
+      // Realtime fan-out: fires only after the ball transaction committed
+      // (persist-before-broadcast). Exactly {type:"ball", seq}.
+      getHub().broadcast(event.matchId, { type: "ball", seq: event.ball.seq });
+
       const over = event.overCompleted;
       if (over) {
         scoreCompletedOver(event.matchId, over.inningsNumber, over.overNumber)

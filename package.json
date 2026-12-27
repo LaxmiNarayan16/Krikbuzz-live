@@ -40,6 +40,7 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.15.3",
     "@types/supertest": "^6.0.2",
+    "@types/ws": "^8.18.2",
     "prisma": "^6.17.0",
     "supertest": "^7.1.1",
     "tsx": "^4.19.4",

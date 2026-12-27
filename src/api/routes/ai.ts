@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
-import type { Commentary } from "@prisma/client";
 import { getPrisma } from "../../infrastructure/prisma.js";
 import { HttpError } from "../http-error.js";
 import { parseBody, paramId } from "../validation.js";
 import { answerQuestion } from "../../ai/ask.js";
+import { serialize } from "../../ai/commentary.js";
 import type { Logger } from "../../config/logger.js";
 
 export function createAiRouter(logger: Logger): Router {
@@ -19,17 +19,6 @@ export function createAiRouter(logger: Logger): Router {
     after: z.coerce.date().optional(),
     kind: z.enum(["BALL", "INNINGS_SUMMARY"]).optional(),
   });
-
-  function serialize(commentary: Commentary): Record<string, unknown> {
-    return {
-      kind: commentary.kind,
-      ballSeq: commentary.ballSeq,
-      inningsNumber: commentary.inningsNumber,
-      text: commentary.text,
-      highlights: commentary.highlights,
-      createdAt: commentary.createdAt.toISOString(),
-    };
-  }
 
   // POST /api/matches/:id/ask {question} -> {answer}
   // Grounded in predefined DB fact queries — no invented stats.

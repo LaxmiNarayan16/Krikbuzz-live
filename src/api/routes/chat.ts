@@ -4,6 +4,7 @@ import type { ChatMessage } from "@prisma/client";
 import { getPrisma } from "../../infrastructure/prisma.js";
 import { checkChatRateLimit } from "../../infrastructure/rate-limit.js";
 import { moderateText } from "../../moderation/moderate.js";
+import { getHub } from "../../realtime/hub.js";
 import { HttpError } from "../http-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { parseBody, paramId } from "../validation.js";
@@ -89,7 +90,10 @@ export function createChatRouter(logger: Logger): Router {
       include: { user: { select: { username: true } } },
     });
 
-    // Fan-out to WebSocket subscribers happens post-persist (realtime phase).
+    // Fan-out to WebSocket subscribers — persisted first (the GET history
+    // endpoint and this broadcast always agree).
+    getHub().broadcast(matchId, { type: "chat", message: serialize(message) });
+
     res.status(201).json({ message: serialize(message) });
   });
 

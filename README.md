@@ -74,7 +74,21 @@ At least one AI provider key is required in production. Keys never leave the bac
 | POST | `/api/matches/:id/ask` | `{question}` → `{answer}`. Grounded in predefined DB fact queries (score, top scorers, overs, recent balls, leaderboard) — the model only phrases verified numbers; on AI failure it falls back to the raw facts |
 | GET | `/api/matches/:id/commentary` | AI commentary feed. `?limit=1-100&after=<ISO>&kind=BALL\|INNINGS_SUMMARY`, oldest-first |
 | POST | `/api/matches/:id/simulate` | Admin only |
-| WS | `/ws?matchId=<id>&since=<seq>` | `{type:"ball", seq}` events |
+| WS | `/ws?matchId=<id>&since=<seq>` | Realtime events — see below |
+
+## WebSocket (realtime)
+
+Connect to `ws://<host>/ws?matchId=<id>&since=<seq>`:
+
+- **Missed-ball replay** — every ball with `seq > since` is replayed on connect, in order, before live events; omit `since` for live-only. Reconnect with your last known seq to resume with no gaps or duplicates (replay → live handoff is lossless even if a ball commits mid-replay).
+- **Event types**
+  - `{type:"ball", seq:<int>}` — exact contract event, emitted only **after** the ball row commits (persist-before-broadcast)
+  - `{type:"chat", message}` — approved chat messages, post-persist
+  - `{type:"commentary", commentary}` — AI ball commentary and innings summaries, post-persist
+  - `{type:"error", error}` — followed by a close
+- **Close codes** — `4400` bad request · `4403` Origin not allowed (checked against `CORS_ORIGIN`) · `4404` unknown match · `4500` internal error · `1001` server shutting down.
+- **Heartbeat** — server pings every 30s; clients that miss two pongs are terminated.
+- **Single instance** — fan-out is in-process (the demo simulator runs in the same process), so one API instance serves all sockets; no Redis Pub/Sub hop.
 
 ## AI features
 
@@ -87,10 +101,15 @@ At least one AI provider key is required in production. Keys never leave the bac
 
 ```
 src/
-  api/            Express app, routes, WebSocket server
+  api/            Express app, routes
+  realtime/       WebSocket hub (/ws)
+  simulation/     Demo match simulator
+  ai/             Provider abstraction, commentary, ask-the-match
+  moderation/     Chat moderation
+  predictions/    Buckets + scoring
   config/         Environment parsing, logger
   infrastructure/ Prisma + Redis clients
-  web/            React frontend (later phases)
+frontend/         React + Vite + Tailwind app (Vercel)
 prisma/           Schema + migrations
-tests/            WebSocket integration + k6 load tests
+scripts/          WS smoke script
 ```

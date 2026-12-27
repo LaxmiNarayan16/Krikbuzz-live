@@ -4,6 +4,7 @@ import { createLogger } from "../config/logger.js";
 import { getPrisma } from "../infrastructure/prisma.js";
 import { getSimulator, stopAllSimulators } from "../simulation/simulator.js";
 import { createSimulationHooks } from "../simulation/hooks.js";
+import { getHub } from "../realtime/hub.js";
 import { createApp } from "./app.js";
 
 const env = parseEnv();
@@ -14,6 +15,9 @@ const server: Server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, "Krikbuzz Live API listening");
   void startDemoSimulation();
 });
+
+// WebSocket realtime: /ws?matchId=<id>&since=<seq>
+getHub().attach(server, logger, { allowedOrigins: env.CORS_ORIGIN });
 
 /**
  * Starts the permanent demo match simulator at boot so the match runs
@@ -42,9 +46,11 @@ async function startDemoSimulation(): Promise<void> {
 function shutdown(signal: string): void {
   logger.info({ signal }, "shutting down");
   stopAllSimulators();
-  server.close(() => {
-    logger.info("server closed");
-    process.exit(0);
+  void getHub().close().finally(() => {
+    server.close(() => {
+      logger.info("server closed");
+      process.exit(0);
+    });
   });
   // Force exit if connections refuse to drain
   setTimeout(() => process.exit(1), 10_000).unref();
