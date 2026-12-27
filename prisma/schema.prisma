@@ -1,5 +1,6 @@
-// Prisma schema for Krikbuzz Live.
-// Phase 1: datasource + generator only; models are added in Phase 2.
+// Krikbuzz Live — Prisma schema.
+// PostgreSQL is the source of truth for all match state.
+// Redis is used only for Pub/Sub fan-out and rate limiting, never storage.
 
 generator client {
   provider = "prisma-client-js"
@@ -8,4 +9,223 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  COMPLETED
+  ABANDONED
+}
+
+enum InningsStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum PredictionBucket {
+  ZERO_TO_FIVE // "0-5"
+  SIX_TO_TEN // "6-10"
+  ELEVEN_PLUS // "11+"
+}
+
+enum ChatStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CommentaryKind {
+  BALL
+  INNINGS_SUMMARY
+}
+
+enum ExtraType {
+  WIDE
+  NO_BALL
+  BYE
+  LEG_BYE
+  PENALTY
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  username     String         @unique
+  passwordHash String
+  role         UserRole       @default(USER)
+  createdAt    DateTime       @default(now())
+
+  predictions  Prediction[]
+  chatMessages ChatMessage[]
+
+  @@index([role])
+}
+
+// ---------------------------------------------------------------------------
+// Match core
+// ---------------------------------------------------------------------------
+
+model Match {
+  id                   String         @id // e.g. "demo"
+  title                String
+  teamA                String // batting side order fixed by toss at seed time
+  teamB                String
+  venue                String?
+  status               MatchStatus    @default(UPCOMING)
+  currentInningsNumber Int            @default(1)
+  // Highest seq assigned so far for this match; incremented in the same
+  // transaction that inserts each Ball so seq is unique and gap-free per match.
+  lastSeq              Int            @default(0)
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  innings     Innings[]
+  balls       Ball[]
+  predictions Prediction[]
+  chatMessages ChatMessage[]
+  commentary  Commentary[]
+
+  @@index([status])
+}
+
+model Innings {
+  id           String        @id @default(cuid())
+  matchId      String
+  number       Int // 1 or 2
+  battingTeam  String
+  bowlingTeam  String
+  status       InningsStatus @default(NOT_STARTED)
+  // Denormalized running totals, updated in the same transaction as each Ball
+  // insert so reads never require scanning every delivery.
+  totalRuns    Int           @default(0)
+  wickets      Int           @default(0)
+  legalBalls   Int           @default(0) // legal deliveries bowled (6 per over)
+  extras       Int           @default(0)
+  target       Int? // set for the chasing innings
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, number])
+}
+
+// ---------------------------------------------------------------------------
+// Deliveries — append-only, immutable once written
+// ---------------------------------------------------------------------------
+
+model Ball {
+  id             String     @id @default(cuid())
+  matchId        String
+  seq            Int // unique, strictly increasing per match
+  inningsNumber  Int
+  overNumber     Int // 0-based over index within the innings
+  ballInOver     Int // 0-based delivery index within the over (0-5 legal)
+  runs           Int @default(0) // runs off the bat
+  extraType      ExtraType?
+  extraRuns      Int        @default(0)
+  isWicket       Boolean    @default(false)
+  wicketKind     String? // "bowled", "caught", "run out", ...
+  batter         String
+  bowler         String
+  // Short factual description of the delivery (not AI commentary).
+  description    String
+  // Over number as displayed to fans (1-based), derived at write time.
+  displayOver    Int
+  createdAt      DateTime   @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  // The contract's replay query: GET /api/matches/:id/balls?since=<seq>
+  @@unique([matchId, seq])
+  // Live scoreboard reads: current over + innings aggregation
+  @@index([matchId, inningsNumber, overNumber])
+}
+
+// ---------------------------------------------------------------------------
+// Predictions — one per user/innings/over, locked at first delivery
+// ---------------------------------------------------------------------------
+
+model Prediction {
+  id             String           @id @default(cuid())
+  userId         String
+  matchId        String
+  inningsNumber  Int
+  overNumber     Int // 0-based, matches Ball.overNumber
+  bucket         PredictionBucket
+  // Points are assigned exactly once when the over completes (10/3/0).
+  points         Int?
+  scoredAt       DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  // Enforces "one prediction per user/innings/over" at the database level.
+  @@unique([userId, matchId, inningsNumber, overNumber])
+  // Leaderboard lookup per match
+  @@index([matchId, inningsNumber, overNumber])
+}
+
+// ---------------------------------------------------------------------------
+// Chat — persisted before moderation status is applied
+// ---------------------------------------------------------------------------
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  userId    String
+  matchId   String
+  text      String
+  status    ChatStatus  @default(PENDING)
+  // Set when moderation rejects a message (422 path) or when approved.
+  moderatedAt DateTime?
+  createdAt DateTime    @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, status, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// AI output — commentary and summaries (generated asynchronously, never
+// inline with ball broadcast)
+// ---------------------------------------------------------------------------
+
+model Commentary {
+  id        String         @id @default(cuid())
+  matchId   String
+  kind      CommentaryKind
+  // For BALL commentary: the seq of the ball it describes.
+  // Null for INNINGS_SUMMARY rows.
+  ballSeq   Int?
+  // For INNINGS_SUMMARY: which innings (1 or 2); null for BALL rows.
+  inningsNumber Int?
+  text      String
+  // Exactly 3 highlights for INNINGS_SUMMARY, empty for BALL rows.
+  highlights    String[]   @default([])
+  createdAt DateTime      @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, kind, createdAt])
+  @@unique([matchId, ballSeq, kind]) // one commentary per ball
 }
