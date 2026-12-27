@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Krikbuzz Live theme — dark sports look with green accents.
+   Tailwind v4 CSS-first config: these tokens generate utilities like
+   `bg-surface`, `text-dim`, `border-line`, `text-accent`.
+--------------------------------------------------------------------------- */
+@theme {
+  --color-pitch: #070c0a;
+  --color-surface: #0d1512;
+  --color-surface-2: #12201b;
+  --color-line: #1e302a;
+  --color-accent: #22c55e;
+  --color-accent-2: #4ade80;
+  --color-ink: #e9f3ef;
+  --color-dim: #8fa8a0;
+  --color-wicket: #ef4444;
+  --color-boundary: #38bdf8;
+  --color-six: #a78bfa;
+  --color-warning: #f59e0b;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-pitch text-ink antialiased;
+    font-family:
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      "Segoe UI",
+      Roboto,
+      "Helvetica Neue",
+      sans-serif;
+  }
+
+  /* Consistent, visible keyboard focus everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  }
+}
+
+@layer utilities {
+  .live-dot {
+    animation: live-pulse 1.6s ease-in-out infinite;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

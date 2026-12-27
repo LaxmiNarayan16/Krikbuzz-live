@@ -24,27 +24,36 @@ const ctx = {
 
 describe("generateDelivery", () => {
   it("always produces a valid, described delivery", () => {
+    // Violations are accumulated instead of asserting per sample: thousands of
+    // individual expect() calls made this test time out under CPU load.
     const rng = mulberry32(42);
+    const violations: string[] = [];
     for (let i = 0; i < 5000; i++) {
       const outcome = generateDelivery(ctx, rng);
-      expect(outcome.runs).toBeGreaterThanOrEqual(0);
-      expect(outcome.runs).toBeLessThanOrEqual(6);
-      expect(outcome.extraRuns).toBeGreaterThanOrEqual(0);
-      expect(outcome.description).toContain("P. Cummins to S. Gill");
-      if (outcome.extraType === "WIDE" || outcome.extraType === "NO_BALL") {
-        expect(outcome.legal).toBe(false);
-        expect(outcome.extraRuns).toBeGreaterThanOrEqual(1);
-      } else {
-        expect(outcome.legal).toBe(true);
-        expect(outcome.extraType).toBeNull();
+      if (outcome.runs < 0 || outcome.runs > 6) {
+        violations.push(`#${i} runs=${outcome.runs}`);
       }
-      if (outcome.isWicket) {
-        expect(outcome.wicketKind).toBeTruthy();
-        expect(outcome.description).toContain("OUT");
-      } else {
-        expect(outcome.wicketKind).toBeNull();
+      if (outcome.extraRuns < 0) {
+        violations.push(`#${i} extraRuns=${outcome.extraRuns}`);
+      }
+      if (!outcome.description.includes("P. Cummins to S. Gill")) {
+        violations.push(`#${i} description=${outcome.description}`);
+      }
+      const isExtra = outcome.extraType === "WIDE" || outcome.extraType === "NO_BALL";
+      if (isExtra && (outcome.legal || outcome.extraRuns < 1)) {
+        violations.push(`#${i} illegal extra not marked: ${JSON.stringify(outcome)}`);
+      }
+      if (!isExtra && (outcome.legal !== true || outcome.extraType !== null)) {
+        violations.push(`#${i} clean ball misclassified: ${JSON.stringify(outcome)}`);
+      }
+      if (outcome.isWicket && !(outcome.wicketKind && outcome.description.includes("OUT"))) {
+        violations.push(`#${i} wicket without kind/OUT: ${JSON.stringify(outcome)}`);
+      }
+      if (!outcome.isWicket && outcome.wicketKind !== null) {
+        violations.push(`#${i} wicketKind without wicket: ${JSON.stringify(outcome)}`);
       }
     }
+    expect(violations.slice(0, 5)).toEqual([]); // first 5 violations shown on failure
   });
 
   it("matches the designed outcome distribution within tolerance", () => {

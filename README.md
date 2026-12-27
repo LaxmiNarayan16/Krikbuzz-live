@@ -1,15 +1,55 @@
 # Krikbuzz Live
 
-Real-time cricket match centre for Indian cricket fans.
+Real-time cricket match centre for Indian cricket fans — live ball-by-ball feed, AI commentary, over predictions with a leaderboard, and moderated fan chat.
 
-Node.js + Express + TypeScript + PostgreSQL (Prisma) + Redis backend, React + Vite + Tailwind frontend, WebSocket live ball feed.
+Node.js + Express + TypeScript + PostgreSQL (**Neon**) + Redis backend, React + Vite + Tailwind frontend, WebSocket live ball feed.
 
 ## Stack
 
-- **Backend:** Node 22+, Express 5, TypeScript (ESM), Prisma + PostgreSQL, Redis (rate limiting + Pub/Sub), native `ws` WebSockets, Zod validation, Pino logging, JWT auth (bcryptjs)
-- **Frontend:** React 18, Vite, Tailwind CSS (dark sports theme)
-- **Testing:** Vitest + Supertest (unit/integration), WebSocket integration tests, k6 load tests
-- **Infra:** Docker Compose (PostgreSQL 16, Redis 7)
+- **Backend:** Node 22+, Express 5, TypeScript (ESM), Prisma + PostgreSQL, Redis (rate limiting), native `ws` WebSockets, Zod validation, Pino logging, JWT auth (bcryptjs)
+- **Frontend:** React 18, Vite 7, Tailwind CSS 4 (dark sports theme, mobile-first), React Router 6
+- **Neon services:** Lakebase Postgres (database), Auth (Managed Better Auth), AI Gateway (OpenAI-compatible LLM proxy) — declared as code in `neon.ts`
+- **Testing:** Vitest + Supertest (unit/integration), WebSocket integration tests, browser-driven WS smoke script (`scripts/ws-smoke.mjs`)
+- **Infra:** Docker Compose (PostgreSQL 16, Redis 7) for local development
+
+## Neon setup (infrastructure as code)
+
+The project is linked to Neon (`Krikbuzz` project, `production` branch) via `neon.ts`:
+
+```ts
+import { defineConfig } from "@neon/config/v1";
+
+export default defineConfig({
+  auth: true,        // Neon Auth (Managed Better Auth)
+  aiGateway: true,   // Neon AI Gateway (OpenAI-compatible)
+  branch: (branch) => (branch.isDefault ? {} : {}),
+});
+```
+
+Typical workflow:
+
+```bash
+neon deploy          # provision services + pull env vars into .env
+neon config status   # show live branch config
+neon config plan     # dry-run diff
+neon env pull        # re-pull env vars only
+```
+
+`neon deploy` writes the branch credentials into `.env` (git-ignored): the pooled
+`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`,
+`NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN`, and — once `buckets` is
+declared in `neon.ts` — the S3 vars (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+`AWS_ENDPOINT_URL_S3`, `AWS_REGION`).
+
+Apply the schema and seed the demo match:
+
+```bash
+pnpm prisma:migrate deploy   # applies prisma/migrations to the Neon branch
+pnpm db:seed                 # demo match + admin user
+```
+
+> **Secrets:** `.env` and `.neon` are git-ignored. Never commit real credentials;
+> `.env.example` documents every variable with placeholders only.
 
 ## Quick start
 
@@ -17,44 +57,56 @@ Node.js + Express + TypeScript + PostgreSQL (Prisma) + Redis backend, React + Vi
 # 1. Install dependencies (PowerShell users: pnpm.cmd)
 pnpm install
 
-# 2. Start PostgreSQL + Redis
+# 2a. Neon path (default): .env already contains the pulled Neon vars
+pnpm prisma:migrate:deploy && pnpm db:seed
+
+# 2b. Or fully local: start PostgreSQL + Redis via Docker, use .env.example defaults
 pnpm db:up
 
-# 3. Generate the Prisma client and run migrations
-pnpm prisma:generate
-pnpm prisma:migrate:deploy
-
-# 4. Run the API (http://localhost:4000)
+# 3. Run the API (http://localhost:4000)
 pnpm dev:api
+
+# 4. Run the frontend (http://localhost:5173, proxies /api and /ws to :4000)
+pnpm --dir frontend dev
 
 # 5. Verify
 curl http://localhost:4000/api/health   # -> {"status":"ok"}
 ```
 
-Run tests:
+Run tests and builds:
 
 ```bash
-pnpm test        # vitest
+pnpm test        # backend vitest (134 tests, runs against local Postgres — never Neon)
 pnpm check       # tsc --noEmit
-pnpm build       # tsc build
+pnpm build       # tsc build -> dist/
+pnpm --dir frontend test    # frontend vitest (59 tests)
+pnpm --dir frontend build   # tsc + vite build
 ```
 
-> **Note on Redis:** `docker compose up -d` starts Redis alongside PostgreSQL. Without a running Redis the API still works — the chat rate limiter fails open (logged warning) and its integration test skips; unit tests cover the limiter with an in-memory stub. Production must provide `REDIS_URL`.
+> **Note on Redis:** the chat rate limiter needs Redis; without it the limiter
+> fails open (logged warning) and its integration test skips. The realtime hub
+> fans out in-process (single API instance), so Redis Pub/Sub is not required.
 
 ## Environment
 
-Copy `.env.example` to `.env`. Local defaults for `DATABASE_URL` and `REDIS_URL` are applied automatically outside production; in production `DATABASE_URL`, `REDIS_URL`, and `JWT_SECRET` are required.
+Copy `.env.example` to `.env`. Local defaults for `DATABASE_URL` and `REDIS_URL`
+are applied automatically outside production; in production `DATABASE_URL`,
+`REDIS_URL`, and `JWT_SECRET` are required.
 
 | Variable | Purpose |
 | --- | --- |
 | `PORT` | API port (default `4000`) |
-| `DATABASE_URL` | PostgreSQL connection string |
+| `DATABASE_URL` | PostgreSQL connection string (Neon pooled URL after `neon deploy`) |
+| `DATABASE_URL_UNPOOLED` | Direct Neon URL (for migrations if preferred) |
 | `REDIS_URL` | Redis connection string |
 | `CORS_ORIGIN` | Comma-separated allowed browser origins |
 | `JWT_SECRET` | JWT signing secret (required in production) |
-| `OPENAI_API_KEY` | OpenAI key, backend only (preferred AI provider when set) |
-| `GEMINI_API_KEY` | Google Gemini key, backend only |
-| `OPENAI_MODEL` / `GEMINI_MODEL` | Optional model overrides (defaults: `gpt-4o-mini` / `gemini-flash-lite-latest`) |
+| `OPENAI_API_KEY` / `GEMINI_API_KEY` | AI provider keys, backend only |
+| `OPENAI_MODEL` / `GEMINI_MODEL` | Optional model overrides |
+| `NEON_AUTH_BASE_URL` / `NEON_AUTH_JWKS_URL` | Neon Auth endpoints (pulled by `neon deploy`) |
+| `NEON_AI_GATEWAY_BASE_URL` / `NEON_AI_GATEWAY_TOKEN` | Neon AI Gateway credentials (pulled) |
+| `AWS_*` | Neon Object Storage S3 credentials (pulled when `buckets` declared) |
+| `VITE_API_URL` (frontend) | API origin; empty = same-origin (dev proxy) |
 
 At least one AI provider key is required in production. Keys never leave the backend.
 
@@ -88,7 +140,15 @@ Connect to `ws://<host>/ws?matchId=<id>&since=<seq>`:
   - `{type:"error", error}` — followed by a close
 - **Close codes** — `4400` bad request · `4403` Origin not allowed (checked against `CORS_ORIGIN`) · `4404` unknown match · `4500` internal error · `1001` server shutting down.
 - **Heartbeat** — server pings every 30s; clients that miss two pongs are terminated.
-- **Single instance** — fan-out is in-process (the demo simulator runs in the same process), so one API instance serves all sockets; no Redis Pub/Sub hop.
+- **Single instance** — fan-out is in-process (the demo simulator runs in the same process), so one API instance serves all sockets.
+
+## Demo match
+
+`demo` — India vs Australia, 1st T20I at Wankhede. Created by `pnpm db:seed`:
+
+- Emits **at least 1 ball every 3 seconds**, loops forever (innings restart after 20 overs).
+- Ball `seq` is unique, increasing, **persisted before broadcast** — reconnects replay exactly what was missed.
+- One API instance only — never run two against the same database.
 
 ## AI features
 
@@ -97,11 +157,38 @@ Connect to `ws://<host>/ws?matchId=<id>&since=<seq>`:
 - **Innings summaries** — generated when an innings completes, `highlights` always contains **exactly 3** verified facts (AI JSON or fact-based fallback); one row per innings (updated, not duplicated).
 - **Moderation** — OpenAI Moderations API (if OpenAI key) → Gemini JSON classification (if Gemini key) → local blocklist; a failed upstream never lets unmoderated content through.
 
+## Frontend
+
+`frontend/` — React 18 + Vite 7 + Tailwind CSS 4, deployed to Vercel:
+
+- **Pages:** Home, Match Centre (`/match/:id`), Login, Signup, Profile, Leaderboard
+- **Components (11):** `MatchHeader`, `LiveScoreboard`, `TeamScorecard`, `PlayerStatistics`, `BallByBallFeed`, `AICommentary`, `PredictionPanel`, `Leaderboard`, `FanChat`, `AskTheMatch`, `ConnectionStatus`
+- **Data flow:** REST bootstrap → WebSocket with `since=<last seq>` → debounced REST sync on ball events (ball details are never trusted from WS payloads); silent catch-up on every (re)open; fatal close codes (4400/4403/4404) never retry
+- **States:** loading / empty / error / disconnected everywhere; no fake data; dark sports theme with green accents; mobile-first, keyboard accessible (`:focus-visible`, ARIA live regions, reduced-motion support)
+- **Tests:** 59 Vitest tests (jsdom + Testing Library) across 11 files
+
+## Testing
+
+```bash
+pnpm test                     # backend: 134 passed, 1 skipped (Redis rate-limit test)
+pnpm --dir frontend test      # frontend: 59 passed
+node scripts/ws-smoke.mjs     # live WS smoke: replay, live cadence, fan-out
+```
+
+The backend suite pins `DATABASE_URL` to the local Postgres in `vitest.config.ts`
+so tests never write to the Neon production branch.
+
+## Deployment
+
+- **Frontend → Vercel:** root directory `frontend`, build `tsc --noEmit && vite build`, output `dist`. Set `VITE_API_URL` to the API origin.
+- **API + WS → a host with persistent WebSockets** (Railway, Render, Fly.io, a VM): `npm run build && npm start` (`node --env-file-if-exists=.env dist/api/server.js`). Set `NODE_ENV=production`, `JWT_SECRET`, `CORS_ORIGIN=https://<frontend-origin>`, and the pulled Neon vars. Run exactly **one** instance (demo simulator + in-process fan-out).
+- **Database → Neon:** already configured; apply migrations with `pnpm prisma:migrate:deploy` on release.
+
 ## Project layout
 
 ```
 src/
-  api/            Express app, routes
+  api/            Express app, routes, middleware
   realtime/       WebSocket hub (/ws)
   simulation/     Demo match simulator
   ai/             Provider abstraction, commentary, ask-the-match
@@ -110,6 +197,7 @@ src/
   config/         Environment parsing, logger
   infrastructure/ Prisma + Redis clients
 frontend/         React + Vite + Tailwind app (Vercel)
-prisma/           Schema + migrations
+prisma/           Schema + migrations + seed
 scripts/          WS smoke script
+neon.ts           Neon infrastructure-as-code (services + branch policy)
 ```

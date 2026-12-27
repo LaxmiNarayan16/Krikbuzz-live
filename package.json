@@ -23,9 +23,14 @@
     "db:down": "docker compose down"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
+    "@neon/config": "^1.20.0",
+    "@neon/env": "^2.2.1",
     "@prisma/client": "^6.17.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
     "express": "^5.1.0",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",

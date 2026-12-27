@@ -5,5 +5,11 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts"],
     pool: "forks",
+    env: {
+      // Tests always run against the local Postgres, never the Neon production
+      // branch. Prisma loads .env on client construction, and dotenv never
+      // overrides an already-set value, so this pre-set value wins.
+      DATABASE_URL: "postgresql://krikbuzz:krikbuzz@localhost:5432/krikbuzz",
+    },
   },
 });
