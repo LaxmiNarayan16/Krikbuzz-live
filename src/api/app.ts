@@ -11,6 +11,7 @@ import type { Logger } from "../config/logger.js";
 import { HttpError } from "./http-error.js";
 import { authRouter } from "./routes/auth.js";
 import { healthRouter } from "./routes/health.js";
+import { createMatchesRouter } from "./routes/matches.js";
 
 export interface AppDeps {
   env: Env;
@@ -31,6 +32,7 @@ export function createApp({ env, logger }: AppDeps): Express {
 
   app.use("/api", healthRouter);
   app.use("/api/auth", authRouter);
+  app.use("/api", createMatchesRouter(logger));
 
   // 404 — JSON, not the HTML default
   app.use((req: Request, res: Response) => {
