@@ -9,7 +9,6 @@ services:
     runtime: node
     region: singapore
     plan: free
-    nodeVersion: 22.14.0
     buildCommand: pnpm install --frozen-lockfile && pnpm prisma:generate && pnpm build
     # Migrations run on boot (idempotent) so schema releases never need a
     # separate manual step; start:api then runs the compiled server.
