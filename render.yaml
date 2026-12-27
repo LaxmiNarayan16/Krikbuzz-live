@@ -1,0 +1,39 @@
+# Render blueprint — API + WebSocket service.
+#
+# One service serves REST, the /ws WebSocket hub, and the demo simulator, so
+# exactly one instance runs (in-process fan-out + single simulator loop).
+# The frontend is deployed separately to Vercel; set CORS_ORIGIN to its URL.
+services:
+  - type: web
+    name: krikbuzz-api
+    runtime: node
+    region: singapore
+    plan: free
+    nodeVersion: 22.14.0
+    buildCommand: pnpm install --frozen-lockfile && pnpm prisma:generate && pnpm build
+    # Migrations run on boot (idempotent) so schema releases never need a
+    # separate manual step; start:api then runs the compiled server.
+    startCommand: pnpm prisma:migrate:deploy && pnpm start:api
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      # Secrets — set these in the Render dashboard (never commit values):
+      #   DATABASE_URL          Neon pooled connection string (from .env)
+      #   JWT_SECRET            64-char random secret
+      #   GEMINI_API_KEY        AI provider key (commentary / ask / moderation)
+      #   CORS_ORIGIN           https://<your-vercel-frontend>.vercel.app
+      - key: REDIS_URL
+        value: redis://127.0.0.1:6379
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
