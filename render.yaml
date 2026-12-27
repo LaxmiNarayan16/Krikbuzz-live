@@ -27,7 +27,6 @@ services:
       #   CORS_ORIGIN           https://<your-vercel-frontend>.vercel.app
       - key: REDIS_URL
         value: redis://127.0.0.1:6379
-        sync: false
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
