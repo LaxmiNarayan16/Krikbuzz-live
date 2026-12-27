@@ -265,7 +265,9 @@ describe.skipIf(!hasDb)("POST /api/matches/:id/simulate", () => {
       where: { matchId_number: { matchId: testMatchId, number: 1 } },
     });
 
-    const committed = await simulator.tick();
+    const tick = await simulator.tick();
+    expect(tick).not.toBeNull();
+    const committed = tick!.committed;
     expect(committed).not.toBeNull();
     expect(committed!.ball.seq).toBe(before.lastSeq + 1);
 
@@ -309,7 +311,9 @@ describe.skipIf(!hasDb)("POST /api/matches/:id/simulate", () => {
       },
     });
 
-    const committed = await simulator.tick();
+    const tick = await simulator.tick();
+    expect(tick).not.toBeNull();
+    const committed = tick!.committed;
     expect(committed).not.toBeNull();
     expect(seen.seq).toBe(committed!.ball.seq);
     expect(seen.persistedWhenFired.length).toBe(1);

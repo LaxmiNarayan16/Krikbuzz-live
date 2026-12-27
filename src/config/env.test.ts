@@ -37,6 +37,32 @@ describe("parseEnv", () => {
     ).toThrow(/JWT_SECRET/);
   });
 
+  it("requires at least one AI provider key in production", () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        ...base,
+        JWT_SECRET: "secret",
+      }),
+    ).toThrow(/OPENAI_API_KEY or GEMINI_API_KEY/);
+  });
+
+  it("accepts production when an AI key is present", () => {
+    const env = parseEnv({
+      NODE_ENV: "production",
+      ...base,
+      JWT_SECRET: "secret",
+      GEMINI_API_KEY: "gemini-key",
+    });
+    expect(env.GEMINI_API_KEY).toBe("gemini-key");
+  });
+
+  it("does not require AI keys outside production", () => {
+    const env = parseEnv({ NODE_ENV: "test", ...base });
+    expect(env.OPENAI_API_KEY).toBeUndefined();
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+  });
+
   it("rejects an invalid PORT", () => {
     expect(() => parseEnv({ ...base, PORT: "not-a-number" })).toThrow(/PORT/);
     expect(() => parseEnv({ ...base, PORT: "-1" })).toThrow(/PORT/);

@@ -11,6 +11,9 @@ const envSchema = z.object({
     .transform((value) => value.split(",").map((origin) => origin.trim()).filter(Boolean)),
   JWT_SECRET: z.string().min(1).optional(),
   OPENAI_API_KEY: z.string().min(1).optional(),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  OPENAI_MODEL: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -40,5 +43,15 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
       .join("; ");
     throw new Error(`Invalid environment configuration: ${details}`);
   }
+
+  // AI features (commentary, Ask-the-Match, summaries) require at least one
+  // provider key in production. Checked after parsing so DATABASE_URL /
+  // REDIS_URL problems surface first.
+  if (isProduction && !parsed.data.OPENAI_API_KEY && !parsed.data.GEMINI_API_KEY) {
+    throw new Error(
+      "OPENAI_API_KEY or GEMINI_API_KEY is required when NODE_ENV=production",
+    );
+  }
+
   return parsed.data;
 }

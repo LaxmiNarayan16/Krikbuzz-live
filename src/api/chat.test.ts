@@ -15,6 +15,12 @@ import { getRedisPublisher, closeRedis } from "../infrastructure/redis.js";
 
 const prisma = new PrismaClient();
 
+// Prisma Client loads .env into process.env on construction; force the
+// keyless path so moderation deterministically uses the blocklist and no
+// test ever makes a network call to Gemini/OpenAI.
+process.env.OPENAI_API_KEY = "";
+process.env.GEMINI_API_KEY = "";
+
 async function databaseAvailable(): Promise<boolean> {
   try {
     await prisma.$queryRaw`SELECT 1`;

@@ -29,6 +29,18 @@ export interface CommittedBall {
 export interface SimulatorHooks {
   /** Called AFTER the ball is committed — WebSocket fan-out goes here. */
   onBall?: (event: CommittedBall) => void;
+  /** Called AFTER an innings finishes (all-out, 20 overs, or chase complete). */
+  onInningsCompleted?: (event: {
+    matchId: string;
+    inningsNumber: number;
+  }) => void | Promise<void>;
+}
+
+/** Result of one simulator tick, delivered post-commit. */
+export interface TickOutcome {
+  committed: CommittedBall | null;
+  /** Set when an innings just finished in this tick. */
+  inningsCompleted: number | null;
 }
 
 export interface SimulatorOptions {
@@ -100,9 +112,9 @@ export class MatchSimulator {
   }
 
   /** Appends exactly one delivery (or performs a match reset). Testable directly. */
-  async tick(): Promise<CommittedBall | null> {
+  async tick(): Promise<TickOutcome | null> {
     const prisma = getPrisma();
-    const result = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx): Promise<TickOutcome | null> => {
       let match = await tx.match.findUnique({
         where: { id: this.matchId },
         include: { innings: { orderBy: { number: "asc" } } },
@@ -138,9 +150,14 @@ export class MatchSimulator {
         });
       }
 
+      let inningsCompleted: number | null = null;
+
       if (isInningsOver(innings)) {
         const transition = await completeInnings(tx, match.id, currentNumber);
-        if (transition === "match-completed") return null;
+        inningsCompleted = currentNumber;
+        if (transition === "match-completed") {
+          return { committed: null, inningsCompleted };
+        }
         // innings 1 -> 2: refetch and continue appending the chase's first ball
         match = (await tx.match.findUnique({
           where: { id: this.matchId },
@@ -149,7 +166,7 @@ export class MatchSimulator {
         const nextNumber = match.currentInningsNumber;
         innings =
           match.innings.find((i) => i.number === nextNumber) ?? match.innings[0];
-        if (!innings) return null;
+        if (!innings) return { committed: null, inningsCompleted };
         if (innings.status === "NOT_STARTED") {
           innings = await tx.innings.update({
             where: { id: innings.id },
@@ -158,14 +175,27 @@ export class MatchSimulator {
         }
       }
 
-      return appendDelivery(tx, match.id, innings);
+      const committed = await appendDelivery(tx, match.id, innings);
+      return { committed, inningsCompleted };
     });
 
-    // Broadcast only after the write committed (persist-before-broadcast).
-    if (result) {
-      this.hooks.onBall?.(result);
+    if (!outcome) return null;
+
+    // All hooks fire AFTER the transaction committed (persist-before-broadcast).
+    if (outcome.inningsCompleted !== null) {
+      void Promise.resolve(
+        this.hooks.onInningsCompleted?.({
+          matchId: this.matchId,
+          inningsNumber: outcome.inningsCompleted,
+        }),
+      ).catch((error: unknown) => {
+        this.logger.error({ err: error }, "onInningsCompleted hook failed");
+      });
     }
-    return result;
+    if (outcome.committed) {
+      this.hooks.onBall?.(outcome.committed);
+    }
+    return outcome;
   }
 }
 
